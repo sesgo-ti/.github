@@ -1,7 +1,8 @@
-# Regras:
-#   - não constrói nada: recebe bytes já verificados via artifact do caller;
-#   - idempotente: asset já publicado com o MESMO digest = no-op verde;
-#   - nunca sobrescreve: asset com digest DIVERGENTE = falha fechada.
+# Publica os arquivos de uma ferramenta, com um checksums.txt (SHA-256), na
+# release hubsaude-<ferramenta>-v<versao> do repositório de destino.
+# Não compila nada: recebe os bytes já verificados por artifact do mesmo run.
+# Rodar de novo é seguro: asset já publicado com o mesmo digest não muda nada;
+# asset com digest diferente faz o job falhar, sem sobrescrever.
 #
 # Uso:
 #

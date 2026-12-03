@@ -40,42 +40,22 @@ runs:
       with:
         java-version: ${{ inputs.java-version }}
         distribution: ${{ inputs.distribution }}
-        # Determinismo do build. Sem isto, o tool cache do
-        # runner decide qual build de X.Y.Z é usado: imagens diferentes
-        # servem o build base ou o respin de segurança sob o MESMO rótulo,
-        # e jobs do mesmo run divergem. `check-latest` ignora o cache e
-        # resolve pelo remoto, onde o maior build vence — o respin.
+        # Resolve X.Y.Z no remoto, onde vence o maior build (o respin). Pelo
+        # tool cache, imagens de runner diferentes serviriam builds diferentes.
         check-latest: true
         cache: maven
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
-    # Comprova no log o JDK EFETIVO (java, javac e JAVA_HOME) e falha cedo
-    # se divergir do input java-version — cobre
-    # resolução divergente do setup-java e JAVA_HOME herdado do runner.
+    # O setup-java pode resolver outra versão e o runner pode deixar um
+    # JAVA_HOME herdado; o script falha se java, javac ou JAVA_HOME divergirem do pin.
     - name: Verificar versão efetiva do JDK
       shell: bash
       env:
         JAVA_PIN: ${{ inputs.java-version }}
       run: bash "${GITHUB_ACTION_PATH}/verifica-java-runtime.sh" "${JAVA_PIN}"
 
-    # Instala a versão EXATA do Maven, em vez de usar a pré-instalada no
-    # runner. Escolha de mecanismo: download direto
-    # dos archives oficiais, e não a action de terceiro
-    # stCarolas/setup-maven — evita ampliar a cadeia de suprimentos do CI.
-    # Integridade: o binário vem do Maven Central
-    # (repo.maven.apache.org, retém todas as versões, imutáveis) e o
-    # checksum SHA-512 é conferido EXCLUSIVAMENTE contra o arquivo
-    # VERSIONADO maven-checksums.sha512 (ao lado desta action) — nenhuma
-    # resolução de checksum em runtime: hash obtido da mesma esfera de
-    # confiança que serve o binário não detectaria comprometimento
-    # coordenado, e o arquivo versionado dá auditabilidade em PR
-    # (trust-on-first-use). Versão ausente do arquivo = falha ANTES do
-    # download (o PR de bump do Renovate nasce vermelho até um humano
-    # completar o hash — fluxo documentado no próprio arquivo).
-    # Caminho de cache (${DESTINO}/bin/mvn existente) pula download e
-    # verificação: risco aceito em runners hospedados efêmeros; reavaliar
-    # se houver self-hosted. Sem cache dedicado: o tarball tem ~9 MB e o
-    # download do Central leva segundos.
+    # Baixa direto do Maven Central, que mantém todas as versões imutáveis,
+    # sem action de terceiro, para não ampliar a cadeia de suprimentos do CI.
     - name: Instalar Apache Maven ${{ inputs.maven-version }} (pinado)
       shell: bash
       env:
@@ -85,23 +65,19 @@ runs:
         VERSAO="${MAVEN_VERSION:?input maven-version vazio}"
         DESTINO="${RUNNER_TOOL_CACHE:-$HOME/.cache}/hubsaude-maven/${VERSAO}"
         CHECKSUMS="${GITHUB_ACTION_PATH}/maven-checksums.sha512"
-        # `--retry-all-errors` é necessário porque `--retry` não repete
-        # todo erro HTTP (como o 403/429 transitório de CDN). Sem
-        # `--retry-delay`, o curl aplica backoff exponencial nativo
-        # (1s, 2s, 4s) e honra `Retry-After`; fixar o delay em 1s
-        # esgotava as quatro tentativas em ~3s, dentro da mesma janela
-        # do limitador que produziu o 429 (issue #3235). O
-        # `--connect-timeout` limita a espera por origem indisponível.
+        # --retry sozinho não repete o 403 transitório de CDN. Sem --retry-delay,
+        # o curl mantém o backoff exponencial e respeita Retry-After.
         CURL_RETRY=(--retry 3 --retry-all-errors --connect-timeout 15)
 
+        # Com o mvn já no tool cache, download e verificação são pulados:
+        # risco aceito em runner hospedado, que é efêmero; reavaliar em self-hosted.
         if [[ ! -x "${DESTINO}/bin/mvn" ]]; then
           [[ -f "${CHECKSUMS}" ]] || {
             echo "::error::maven-checksums.sha512 ausente ao lado da action."
             exit 1
           }
           ARQUIVO="apache-maven-${VERSAO}-bin.tar.gz"
-          # awk -v: o nome do arquivo entra como DADO (nunca interpolado em
-          # padrão/comando). Exatamente 1 entrada com hash de 128 hex.
+          # awk -v passa o nome do arquivo como dado, sem interpolá-lo no programa.
           CONTAGEM="$(awk -v arq="${ARQUIVO}" \
             '$2 == arq && $1 ~ /^[0-9a-f]{128}$/ {c++} END {print c+0}' \
             "${CHECKSUMS}")"
@@ -117,7 +93,8 @@ runs:
           echo "Baixando Maven ${VERSAO} de ${URL_BIN}"
           curl -fsSL "${CURL_RETRY[@]}" -o "${TARBALL}" "${URL_BIN}"
 
-          # Verificação contra o hash VERSIONADO (única fonte).
+          # O hash vem só do arquivo versionado: um hash baixado da mesma
+          # origem do binário não detectaria o comprometimento dela.
           awk -v arq="${ARQUIVO}" \
             '$2 == arq && $1 ~ /^[0-9a-f]{128}$/ {print}' \
             "${CHECKSUMS}" > "${TMP}/esperado.sha512"
@@ -131,10 +108,8 @@ runs:
         # Prepend no PATH dos steps seguintes: prevalece sobre o mvn do runner.
         echo "${DESTINO}/bin" >> "$GITHUB_PATH"
 
-    # Falha fechada e legível ANTES do primeiro `mvn`. Sem isto, a
-    # ausência do PAT se manifesta como um 401/404 de resolução de
-    # dependência dezenas de linhas adiante, indistinguível de um erro de
-    # código.
+    # Sem esta checagem, a falta do token só aparece depois, como 401/404 na
+    # resolução de dependências, fácil de confundir com erro de código.
     - name: Exigir credencial de leitura do registry privado
       shell: bash
       run: |
@@ -232,8 +207,6 @@ runs:
         </settings>
         EOF
 
-    # Comprova no log a versão EFETIVA e
-    # falha cedo se o mvn resolvido no PATH não for o pinado.
     - name: Verificar versão efetiva do Maven
       shell: bash
       env:

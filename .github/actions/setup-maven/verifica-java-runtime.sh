@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 #
-# Cobre resolução divergente do setup-java e JAVA_HOME herdado do runner.
+# Confere se java, javac e JAVA_HOME são o JDK Temurin pinado. Existe porque o
+# setup-java pode resolver outra versão e o runner pode deixar um JAVA_HOME
+# herdado.
 #
 # Fonte do pin, em ordem:
-#   1. linha `java=` do .sdkmanrc na raiz do workspace, quando existir
-#      (X.Y.Z-tem -> X.Y.Z; X.Y.Z+B.R-tem -> X.Y.Z.R, respin) — exato;
-#   2. o argumento <versao> (input java-version da action): aceita X.Y.Z
-#      ou um respin X.Y.Z.R da mesma versão, que é o que `check-latest`
-#      resolve quando a Temurin publica respin de segurança.
+#   1. linha java= do .sdkmanrc na raiz do workspace, quando existir: exige a
+#      versão exata (X.Y.Z-tem -> X.Y.Z; X.Y.Z+B.R-tem -> X.Y.Z.R, respin), que
+#      precisa ser <versao> ou um respin dela;
+#   2. o argumento <versao> (input java-version da action): aceita X.Y.Z ou um
+#      respin X.Y.Z.R, que é o que check-latest resolve quando a Temurin
+#      publica respin de segurança.
 #
 # Uso: verifica-java-runtime.sh <versao>   (ex.: 21.0.12)
+# Ambiente: GITHUB_WORKSPACE (padrão: diretório atual), JAVA_HOME.
+# Saída: 0 se tudo confere, com as versões no stdout; 1 com ::error:: no
+# stderr se algo diverge.
 set -euo pipefail
 export LC_ALL=C
 

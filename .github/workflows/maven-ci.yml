@@ -1,3 +1,6 @@
+# CI Maven reutilizável: instala JDK e Maven pinados pela action setup-maven,
+# roda o mvn com os argumentos recebidos e, se pedido, anexa um artifact.
+#
 # Uso:
 #
 #   jobs:
